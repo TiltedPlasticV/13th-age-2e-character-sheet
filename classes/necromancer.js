@@ -12,6 +12,7 @@ registerClass('necromancer', {
   },
 
   baseHp: 6,
+  ignoreNegativeConHp: true,
   recoveryDie: 6,
 
 });

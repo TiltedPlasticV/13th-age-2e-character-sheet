@@ -11,6 +11,8 @@ var SHEET_JS_LOADED = true;
 // The schema: every top-level key, at its empty value. resetSheet() and the
 // initial state both start from it.
 function blankState() { return {
+  // Bumped when a migration can't tell an old save from a new one by its data.
+  schema: 2,
   fields: {},
   checkboxes: {},
   backgrounds: [],
@@ -146,7 +148,11 @@ function maxHpCalc(f) {
   if (!ci || ci.baseHp == null) return '';
   const mult = HP_LEVEL_MULT[intOrNull(f.level)];
   if (mult === undefined) return '';
-  return (ci.baseHp + intOrZero(f.con_mod)) * mult;
+  return (ci.baseHp + hpConMod(f, ci)) * mult;
+}
+function hpConMod(f, ci) {
+  const con = intOrZero(f.con_mod);
+  return ci.ignoreNegativeConHp ? Math.max(0, con) : con;
 }
 
 // One die per level plus the tier-scaled Con mod — the same for every class;
@@ -166,7 +172,45 @@ function recoveryDiceFor(f, die) {
 
 function recoveryDiceCalc(f) {
   const ci = getClassInfo(f.class);
-  return ci ? recoveryDiceFor(f, ci.recoveryDie) : '';
+  return ci ? recoveryDiceFor(f, classValue(ci.recoveryDie, f)) : '';
+}
+
+const DEFAULT_RECOVERIES = 8;
+function maxRecoveriesCalc(f) {
+  const ci = getClassInfo(f.class);
+  return (ci && classValue(ci.recoveries, f)) || DEFAULT_RECOVERIES;
+}
+
+// A class number that may be a plain value or a rule about the character.
+function classValue(v, f) { return typeof v === 'function' ? v(f) : v; }
+
+// ── MELEE STYLE ──
+// Bards, druids and rangers choose Strength or Dexterity for melee, and the
+// choice reaches past the attack: recovery dice, recoveries, shield penalty.
+// One control decides all of it. The attack card's ability dropdown follows
+// it but never feeds back, so retyping an attack can't change your healing.
+function meleeStyle(f) { return f.melee_style === 'dex' ? 'dex' : 'str'; }
+
+// For a class's 'recovery' slot. Seeded here because the builder runs before
+// renderClassContent syncs values out of state.fields.
+function buildMeleeStyle() {
+  if (!state.fields.melee_style) state.fields.melee_style = 'str';
+  const tip = activeClassModule().meleeStyle.tip;
+  return el('div', { class: 'hp-item' },
+    el('span', { class: 'hp-label' }, 'Melee Style'),
+    el('select', { class: 'field-inline melee-style-select', 'data-field': 'melee_style',
+                   title: tip, 'aria-label': 'Melee style' },
+      el('option', { value: 'str' }, 'Strength'),
+      el('option', { value: 'dex' }, 'Dexterity')),
+    el('span', { class: 'note', id: 'melee-style-note', title: tip })
+  );
+}
+
+function updateMeleeStyleNote() {
+  const node = document.getElementById('melee-style-note');
+  const mod = activeClassModule();
+  if (!node || !mod || !mod.meleeStyle) return;
+  node.textContent = mod.meleeStyle.note ? mod.meleeStyle.note(state.fields) : '';
 }
 
 // A class's base numbers arrive with its file, so this is null until that
@@ -194,11 +238,18 @@ const DEFENSE_MODS = {
   md: ['int_mod', 'wis_mod', 'cha_mod'],
 };
 
+// A class may swap one out — see the paladin's AC.
+function defenseMods(f, defenseKey) {
+  const ci = getClassInfo(f.class);
+  const own = ci && ci.defenseMods && ci.defenseMods[defenseKey];
+  return own ? own(f) : DEFENSE_MODS[defenseKey];
+}
+
 // 13A defenses use the *middle* of three ability mods (the median). The
 // field it came from rides along, so the tooltip can name the ability
 // rather than just showing a number with no explanation.
 function middleOf(f, defenseKey) {
-  return DEFENSE_MODS[defenseKey]
+  return defenseMods(f, defenseKey)
     .map(key => ({ key, mod: intOrZero(f[key]) }))
     .sort((x, y) => x.mod - y.mod)[1];
 }
@@ -212,7 +263,7 @@ function defenseCalc(f, defenseKey) {
   const ci = getClassInfo(f.class);
   if (!ci || !ci.defenses) return '';
   const lvl = intOrNull(f.level);
-  const haveMod = DEFENSE_MODS[defenseKey].some(k => intOrNull(f[k]) !== null);
+  const haveMod = defenseMods(f, defenseKey).some(k => intOrNull(f[k]) !== null);
   if (lvl === null && !haveMod) return '';
   return ci.defenses[defenseKey] + middleOf(f, defenseKey).mod + intOrZero(f.level)
        + bonusTotal(defenseKey);
@@ -344,11 +395,7 @@ function armorTable(f) {
   const ci = getClassInfo(f.class);
   return (ci && ci.armor) || null;
 }
-// A table value that may be a plain number or a rule about the character.
-function armorValue(v, f) {
-  if (typeof v === 'function') return v(f) || 0;
-  return v || 0;
-}
+function armorValue(v, f) { return classValue(v, f) || 0; }
 // Which row the dropdown starts on: the class's heaviest penalty-free
 // armor. '' when the class is unknown, which leaves the field blank.
 function armorDefaultRow(f) {
@@ -429,8 +476,7 @@ function armorHasPenalties(f) {
 //
 // Which ability each half uses is itself a derived field, so the class fills
 // the dropdown in and choosing locks it like typing over a number. That is
-// why the bard's and ranger's Str-or-Dex choice, and thrown weapons adding
-// Strength damage, need no special case anywhere.
+// why thrown weapons adding Strength damage need no special case anywhere.
 const ABILITIES = [
   { key: 'str', label: 'Strength',     short: 'Str', mod: 'str_mod' },
   { key: 'dex', label: 'Dexterity',    short: 'Dex', mod: 'dex_mod' },
@@ -484,7 +530,9 @@ const ATTACK_DEFAULTS = {
 function attackInfo(f, kind) {
   const ci = getClassInfo(f.class);
   const spec = ci && ci.attacks && ci.attacks[kind];
-  return Object.assign({}, ATTACK_DEFAULTS[kind], spec || {});
+  const info = Object.assign({}, ATTACK_DEFAULTS[kind], spec || {});
+  if (kind === 'melee' && ci && ci.meleeStyle) info.ability = meleeStyle(f);
+  return info;
 }
 
 // Attack bonus: ability mod + level + whatever the player added. Blank
@@ -572,7 +620,7 @@ function defenseWorking(f, key) {
     const ci = getClassInfo(f.class);
     if (!ci || !ci.defenses) return HINT_NEEDS_CLASS;
     if (intOrNull(f.level) === null
-        && !DEFENSE_MODS[key].some(k => intOrNull(f[k]) !== null)) return HINT_NEEDS_LEVEL;
+        && !defenseMods(f, key).some(k => intOrNull(f[k]) !== null)) return HINT_NEEDS_LEVEL;
     base = ci.defenses[key];
   }
 
@@ -593,7 +641,7 @@ function defenseWorking(f, key) {
   // On its own line: it is the one part of the tooltip that isn't a term in
   // the sum, and in brackets it would read as part of the arithmetic.
   return parts.join(' + ') + '\n'
-       + short + ' is the middle of ' + DEFENSE_MODS[key].map(abilityShortByMod).join('/');
+       + short + ' is the middle of ' + defenseMods(f, key).map(abilityShortByMod).join('/');
 }
 
 // Max HP is the one number where the order of operations is easy to get
@@ -607,7 +655,7 @@ function hpWorking(f, key) {
     const mult = HP_LEVEL_MULT[lvl];
     if (mult === undefined) return HINT_NEEDS_LEVEL;
     return '(' + calcTerm('Base', ci.baseHp)
-         + ' + ' + calcTerm('Con', signed(intOrZero(f.con_mod)))
+         + ' + ' + calcTerm('Con', signed(hpConMod(f, ci)))
          + ') × ' + calcTerm('Level ' + lvl + ' multiplier', mult);
   }
 
@@ -625,7 +673,7 @@ function hpWorking(f, key) {
   if (lvl === null || lvl < 1 || lvl > 10) return HINT_NEEDS_LEVEL;
   const ci = getClassInfo(f.class);
   const parsed = parseRecoveryDice(f.recovery_dice);
-  const sides = parsed ? parsed.sides : (ci ? ci.recoveryDie : null);
+  const sides = parsed ? parsed.sides : (ci ? classValue(ci.recoveryDie, f) : null);
   if (sides == null) return HINT_NEEDS_CLASS;
   const sc = modScaling(lvl);
   const parts = [
@@ -784,15 +832,10 @@ function wireBonusDialog() {
 }
 
 // Everything on the attack cards that isn't a field value: the working
-// tooltips, the Str-or-Dex hint and the thrown-weapon note.
+// tooltips and the thrown-weapon note.
 function updateAttackHints() {
   ['melee', 'ranged'].forEach(kind => {
     const info = attackInfo(state.fields, kind);
-    const hint = document.querySelector(`[data-attack-choice="${kind}"]`);
-    if (hint) {
-      hint.textContent = info.choice
-        ? '(' + info.choice.map(abilityShort).join(' or ') + ')' : '';
-    }
     const note = document.querySelector(`[data-attack-note="${kind}"]`);
     if (note) note.textContent = info.note || '';
     const dmg = document.querySelector(`[data-field="${kind}_damage"]`);
@@ -877,8 +920,9 @@ const DERIVED_FIELDS = {
     return hp === null ? '' : -Math.floor(hp / 2);
   }},
   // Before recovery_avg, so the average sees the fresh expression.
-  recovery_dice: { sources: ['class', 'level', 'con_mod'], calc: f => recoveryDiceCalc(f) },
+  recovery_dice: { sources: ['class', 'level', 'con_mod', 'str_score', 'melee_style'], calc: f => recoveryDiceCalc(f) },
   recovery_avg: { sources: ['recovery_dice'], calc: f => diceAvg(f.recovery_dice) },
+  max_recoveries: { sources: ['class', 'str_score', 'melee_style'], calc: maxRecoveriesCalc },
   // ── Armor ──
   // Before the attack entries below: the penalty for what you're wearing is
   // part of every attack bonus on the sheet.
@@ -889,7 +933,7 @@ const DERIVED_FIELDS = {
   // The ability dropdowns come first: everything below reads them, and the
   // damage half mirrors the attack half until the player says otherwise —
   // which is the thrown weapon that hits with Dex and hurts with Str.
-  melee_atk_ability:  { sources: ['class'], calc: f => attackInfo(f, 'melee').ability },
+  melee_atk_ability:  { sources: ['class', 'melee_style'], calc: f => attackInfo(f, 'melee').ability },
   melee_dmg_ability:  { sources: ['class', 'melee_atk_ability'],
                         calc: f => attackInfo(f, 'melee').dmgAbility || f.melee_atk_ability || '' },
   ranged_atk_ability: { sources: ['class'], calc: f => attackInfo(f, 'ranged').ability },
@@ -962,7 +1006,9 @@ function recomputeDerived() {
   });
   updateTierBadge();
   updateHpState();
+  renderRecoveries();
   renderPotions();
+  updateMeleeStyleNote();
   updateAttackHints();
   updateBonusHints();
   updateHpHints();
@@ -1301,6 +1347,7 @@ const BH_UNIVERSAL = [
 const BH_GROUPS = [
   { key: 'atwill', label: 'At-will'    },
   { key: 'battle', label: 'Per battle' },
+  { key: 'recharge', label: 'Recharge' },
   { key: 'arc',    label: 'Per arc'    },
 ];
 
@@ -1444,7 +1491,7 @@ function buildBhUses() {
   if (!rows.length) {
     sec.appendChild(el('div', { class: 'note' }, hasTrackedAbilities()
       ? 'Everything is spent — take a rest.'
-      : 'Abilities set to At-Will, Battle or Arc show up here.'));
+      : 'Abilities set to anything but Passive show up here.'));
   }
   return sec;
 }
@@ -1478,8 +1525,8 @@ function bhRecoveryEstimate(hp) {
        + ' at ' + avg + ' avg';
 }
 
-// The floor: 13th Age makes you keep healing until you are out of the
-// staggered range.
+// The floor: staggered at a quick rest, you must heal at least once. It needn't
+// get you out of the staggered range.
 function bhStaggerNode() {
   const cur = intOrNull(state.fields.current_hp);
   const stag = intOrNull(state.fields.staggered);
@@ -1490,14 +1537,14 @@ function bhStaggerNode() {
   // Healing from below zero starts at zero — see healBy().
   const need = stag + 1 - Math.max(0, cur);
   if (need <= 0) {
-    return el('div', { class: 'bh-status ok' }, '✔ Not staggered — no mandatory healing');
+    return el('div', { class: 'bh-status ok' }, '✔ Not staggered — healing is optional');
   }
   const est = bhRecoveryEstimate(need);
   return el('div', { class: 'bh-status warn' },
     el('div', { class: 'bh-status-line' },
-      (cur > 0 ? '⚠ Staggered' : '☠ Down') + ' — you MUST heal ' + need + ' HP'),
+      (cur > 0 ? '⚠ Staggered' : '☠ Down') + ' — heal at least once'),
     el('div', { class: 'note' },
-      'Spells or recoveries, until you are above ' + stag + ' HP'
+      'A recovery or a healing spell. ' + need + ' HP ends the stagger'
       + (est ? ' · ' + est : ''))
   );
 }
@@ -1858,7 +1905,7 @@ function applySequentialState(boxes, prefix) {
 // capped rather than rendering hundreds of boxes.
 function maxRecoveries() {
   const n = intOrNull(state.fields.max_recoveries);
-  if (n === null || n < 0) return 8;
+  if (n === null || n < 0) return DEFAULT_RECOVERIES;
   return Math.min(n, 30);
 }
 
@@ -1925,17 +1972,22 @@ function renderPotions() {
   });
 }
 
+// 5 by the book, 4 in its hard-core variant, more from a feat or talent.
+function maxSkulls() {
+  const n = intOrNull(state.fields.max_skulls);
+  return n === null ? 5 : Math.min(8, Math.max(4, n));
+}
+
 function renderSkulls() {
   const row = document.getElementById('skulls-row');
   row.innerHTML = '';
-  let max = parseInt(state.fields.max_skulls);
-  if (isNaN(max) || max < 5) max = 5;
-  if (max > 8) max = 8;
+  row.title = 'Gain a skull when you drop to 0 HP, and for each failed death save';
+  const max = maxSkulls();
   state.fields.max_skulls = max;
   // The first skull is a lasting wound and the last is death, so the ones
   // between are bracketed as the per-battle part of the track.
   const skulls = sequentialBoxes('skull_', max, {
-    cls: 'skull-box', glyph: '💀', label: i => `Failed death save ${i + 1}`,
+    cls: 'skull-box', glyph: '💀', label: i => `Skull ${i + 1}`,
   });
   row.append(trackAnnotation('arc'), skulls[0],
     el('span', { class: 'skull-bracket' }, '['), ...skulls.slice(1, -1),
@@ -1944,7 +1996,7 @@ function renderSkulls() {
   const cfg = el('span', { class: 'skulls-config' },
     el('input', {
       class: 'field-inline', value: max,
-      placeholder: '#', title: 'Number of skulls',
+      placeholder: '#', title: 'Number of skulls (4–8)',
       inputmode: 'numeric',
       onchange: e => { state.fields.max_skulls = e.target.value; renderSkulls(); saveNow(); }
     })
@@ -1975,6 +2027,7 @@ function el(tag, attrs = {}, ...children) {
 const TRACK_TYPES = {
   arc:    { symbol: '↺', title: 'Refreshes per arc' },
   battle: { symbol: '⚔', title: 'Refreshes per battle' },
+  recharge: { symbol: '⟳', title: 'Once spent, rolls to recharge on a Quick Rest' },
   // Nothing on the sheet draws this one — an at-will has no uses to tick. It
   // is here so the battle helper can head its at-will group like the others.
   atwill: { symbol: '∞', title: 'Always available' },
@@ -2136,6 +2189,9 @@ const USAGE_MODES = {
   passive:   { label: 'Passive', trigger: false },
   atwill:    { label: 'At-Will' },
   battle:    { label: 'Battle', track: 'battle' },
+  // Once spent, a Quick Rest rolls a d20 against the row's `recharge` number to
+  // get it back; a Full Heal-Up always does.
+  recharge:  { label: 'Battle / Recharge', track: 'recharge', uses: 1 },
   arc:       { label: 'Arc',    track: 'arc'    },
   // 1/arc, plus one recharge per arc off a failed death save or the last
   // recovery — two separate 1/arc uses, so two separate boxes.
@@ -2143,6 +2199,12 @@ const USAGE_MODES = {
 };
 const USAGE_KEYS = Object.keys(USAGE_MODES);
 const USAGE_DEFAULT = 'passive';
+
+const RECHARGE_TARGETS = [6, 11, 16];
+function rechargeTarget(item) {
+  const n = intOrNull(item.recharge);
+  return RECHARGE_TARGETS.includes(n) ? n : 11;
+}
 
 // ── TRIGGERS ──────────────────────────────────────────────────────────
 // What sets an ability off. A closed set rather than the free text it was,
@@ -2221,7 +2283,8 @@ function usageSummary(item) {
   const mode = usageMode(item);
   if (mode === 'passive') return USAGE_MODES.passive.label;
   const trigger = triggerMode(item);
-  return [mode === 'atwill' ? USAGE_MODES.atwill.label : '',
+  return [mode === 'atwill' ? USAGE_MODES.atwill.label
+          : mode === 'recharge' ? rechargeTarget(item) + '+' : '',
           trigger === TRIGGER_DEFAULT ? '' : TRIGGERS[trigger].short]
     .filter(Boolean).join(' · ');
 }
@@ -2260,7 +2323,8 @@ function buildPowerBlock(opts, i, rerender) {
   const usageSel = el('select', {
     class: 'field-inline power-usage', 'aria-label': 'Usage',
     title: 'How this refreshes. Battle and Arc rows are cleared by the rest '
-         + 'buttons; Passive and At-Will rows are left alone.',
+         + 'buttons, and a Quick Rest rolls for a spent Recharge row; Passive '
+         + 'and At-Will rows are left alone.',
     onchange: e => {
       const row = state[stateKey][i];
       row.usage = e.target.value;
@@ -2273,6 +2337,12 @@ function buildPowerBlock(opts, i, rerender) {
     }
   }, USAGE_KEYS.map(k => el('option', { value: k }, USAGE_MODES[k].label)));
   usageSel.value = usageMode(item);
+  const rechargeSel = usageMode(item) === 'recharge' ? el('select', {
+    class: 'field-inline power-usage power-recharge', 'aria-label': 'Recharge number',
+    title: 'What the d20 must roll after a battle to get this back',
+    onchange: e => { state[stateKey][i].recharge = e.target.value; rerender(); saveNow(); }
+  }, RECHARGE_TARGETS.map(n => el('option', { value: n }, n + '+'))) : null;
+  if (rechargeSel) rechargeSel.value = rechargeTarget(item);
   const triggerSel = el('select', {
     class: 'field-inline power-trigger', 'aria-label': 'Trigger',
     title: 'What sets this off. An Out of battle row — a skill check, '
@@ -2296,6 +2366,7 @@ function buildPowerBlock(opts, i, rerender) {
     noUsage ? null : el('span', { class: 'power-summary' }, usageSummary(item)),
     (noUsage || mode.trigger === false) ? null : triggerSel,
     noUsage ? null : usageSel,
+    noUsage ? null : rechargeSel,
     maxU > 0 ? useChecks : null,
     (track && !mode.uses) ? el('input', {
       class: 'field-inline field-sm', value: item.max_uses || '',
@@ -2901,7 +2972,7 @@ const LEGACY_ATTACK_FIELDS = {
   ranged: ['ranged_damage', 'ranged_vs_ac_near', 'ranged_vs_ac_far', 'ranged_miss'],
 };
 function migrateAttackAutoCalc(s) {
-  if (!s || !s.fields) return;
+  if (!s || !s.fields || s.schema >= 2) return;
   if (!s.locks) s.locks = {};
   Object.entries(LEGACY_ATTACK_FIELDS).forEach(([kind, keys]) => {
     if (String(s.fields[kind + '_weapon_die'] || '').trim()) return;
@@ -2938,6 +3009,31 @@ function migrateArmorType(s) {
   }
 }
 
+// Max Recoveries used to be typed by hand: anything but the old default is the
+// player's own number, so it is locked. The melee style was the bard's
+// recovery-die dropdown, and for rangers and druids a locked attack ability.
+const MELEE_STYLE_CLASSES = ['bard', 'druid', 'ranger'];
+function migrateClassNumbers(s) {
+  if (s.schema >= 2) return;
+  const f = s.fields;
+  const typed = String(f.max_recoveries || '').trim();
+  if (typed && typed !== String(DEFAULT_RECOVERIES)) s.locks.max_recoveries = true;
+
+  const attack = s.locks.melee_atk_ability ? f.melee_atk_ability : '';
+  const style = f.class === 'druid' || f.class === 'ranger' ? attack : f.bard_recovery_ability;
+  if (style === 'str' || style === 'dex') f.melee_style = style;
+  if (MELEE_STYLE_CLASSES.includes(f.class) && attack && attack === f.melee_style) {
+    delete s.locks.melee_atk_ability;
+  }
+  delete f.bard_recovery_ability;
+
+  if (s.activeConditions.hampered) {
+    s.activeConditions.hindered = true;
+    delete s.activeConditions.hampered;
+  }
+  s.schema = 2;
+}
+
 // Drop top-level keys the sheet no longer has. collectState() clones the whole
 // of `state`, so anything ever written to it rode along through every
 // save → load → save from then on: real saves still carry `showSpells` and
@@ -2969,6 +3065,7 @@ function isSheetData(parsed) {
 function normalizeState(s) {
   migrateAbilityLists(s);
   migrateMagicItems(s);
+  if (!s.schema) s.schema = 1;
   // Anything missing or of the wrong shape takes the schema's empty value, so
   // a key added to blankState() needs nothing here. `prefs` has its own.
   Object.entries(blankState()).forEach(([k, empty]) => {
@@ -2983,6 +3080,7 @@ function normalizeState(s) {
   migrateTrigger(s);
   migrateAttackAutoCalc(s);
   migrateArmorType(s);
+  migrateClassNumbers(s);
   pruneState(s);
   normalizePrefs(s);
   return s;
@@ -3079,9 +3177,10 @@ const REST_PLANS = {
     lead: 'Between battles:',
     ask: 'Take a quick rest?',
     effects: [
-      'Clears every death-save skull except the first',
+      'Clears every skull except the first',
       'Refreshes every per-battle ability',
-      'Clears all conditions',
+      'Rolls to recharge each spent Recharge ability',
+      'Clears temp HP and all conditions',
       'Resets the escalation die',
       'Ends any class effect that stops with the battle (rage, bravado…)',
     ],
@@ -3093,8 +3192,8 @@ const REST_PLANS = {
     effects: [
       'Sets current HP to max and clears temp HP',
       'Restores every recovery',
-      'Clears every death-save skull',
-      'Refreshes every per-battle and per-arc ability',
+      'Clears every skull',
+      'Refreshes every per-battle, recharge and per-arc ability',
       'Resets every icon relationship',
       'Restocks potions at your current level',
       'Clears all conditions and resets the escalation die',
@@ -3135,20 +3234,46 @@ function quickRest() {
   const done = [];
   // skull_0 survives — a lasting wound that carries across rests.
   const skulls = clearCheckboxes(/^skull_(?!0$)\d+$/);
-  if (skulls) done.push(plural(skulls, 'death-save skull', 'death-save skulls') + ' cleared (the first is kept)');
+  if (skulls) done.push(plural(skulls, 'skull', 'skulls') + ' cleared (the first is kept)');
   const refreshed = clearUses(['battle']);
   if (refreshed) done.push(plural(refreshed, 'per-battle ability', 'per-battle abilities') + ' refreshed');
+  const byHand = rollRecharges(done);
   endBattle(done);
   renderSkulls();
   renderAbilityLists();
   logRest(REST_PLANS.quick, done);
   saveNow();
-  showToast('Quick rest');
+  showToast('Quick rest' + (byHand.length ? ' — roll to recharge ' + byHand.join(', ') : ''));
+}
+
+// One d20 per spent Recharge ability. With the dice roller hidden the player
+// rolls their own, so nothing is rolled and the names come back instead.
+function rollRecharges(done) {
+  const byHand = [];
+  ABILITY_LISTS.filter(abilityListVisible).forEach(key => {
+    (state[key] || []).forEach(item => {
+      if (usageMode(item) !== 'recharge' || unspentUses(item)) return;
+      const target = rechargeTarget(item);
+      const name = (item.name || '').trim() || abilityTag(key);
+      if (state.prefs.diceRoller === false) {
+        byHand.push(`${name} (${target}+)`);
+        return;
+      }
+      const n = rollDie(20);
+      if (n >= target) item.used = {};
+      done.push(`${name} ${n >= target ? 'recharged' : 'still spent'} (rolled ${n}, needs ${target}+)`);
+    });
+  });
+  return byHand;
 }
 
 // What ends with a battle, whichever rest follows it: a heal-up taken
 // straight after a fight ends that fight too.
 function endBattle(done) {
+  const temp = intOrZero(state.fields.temp_hp);
+  if (temp) done.push(temp + ' temp HP cleared');
+  state.fields.temp_hp = '';
+  setFieldDom('temp_hp');
   // Conditions run out at the end of a battle, not at the end of an arc.
   const conds = Object.keys(state.activeConditions || {}).length;
   if (conds) done.push(plural(conds, 'condition', 'conditions') + ' cleared');
@@ -3172,23 +3297,19 @@ function fullHealUp() {
   const potionTicks = clearCheckboxes(/^potion_[a-z]+_\d+$/);
   // If max is blank, leave current blank rather than writing stale data.
   const max = state.fields.max_hp || '';
-  const hadTemp = intOrZero(state.fields.temp_hp);
   const prevHp = state.fields.current_hp || '';
   state.fields.current_hp = max;
   setFieldDom('current_hp');
-  state.fields.temp_hp = '';
-  setFieldDom('temp_hp');
   // The log reports changes, not intentions.
   if (max !== prevHp) {
     done.push(max
       ? 'Current HP → ' + max + (prevHp ? ' (was ' + prevHp + ')' : '')
       : 'Current HP cleared (no Max HP set)');
   }
-  if (hadTemp) done.push(hadTemp + ' temp HP cleared');
   if (recs) done.push(plural(recs, 'recovery', 'recoveries') + ' restored');
-  if (skulls) done.push(plural(skulls, 'death-save skull', 'death-save skulls') + ' cleared');
+  if (skulls) done.push(plural(skulls, 'skull', 'skulls') + ' cleared');
   // Ends the arc, so per-battle *and* per-arc trackers go, icons included.
-  const refreshed = clearUses(['battle', 'arc']);
+  const refreshed = clearUses(['battle', 'recharge', 'arc']);
   if (refreshed) done.push(plural(refreshed, 'ability', 'abilities') + ' refreshed');
   const iconsReset = clearIconTracks();
   if (iconsReset) done.push(plural(iconsReset, 'icon relationship', 'icon relationships') + ' reset');
@@ -3229,6 +3350,8 @@ function updateHpState() {
   }
   ['staggered', 'down', 'dead'].forEach(k => card.classList.toggle(k, cls === k));
   label.textContent = text;
+  const save = document.getElementById('death-save-btn');
+  if (save) save.hidden = cls !== 'down';
 }
 
 // The reverse of the input listener's sync, for actions that mutate fields
@@ -3274,17 +3397,21 @@ function applyDamage() {
   const absorbed = Math.min(temp, remaining);
   temp -= absorbed;
   remaining -= absorbed;
-  const cur = intOrZero(state.fields.current_hp) - remaining;
+  const before = intOrZero(state.fields.current_hp);
+  const cur = before - remaining;
+  const dropped = before > 0 && cur <= 0;
   state.fields.temp_hp = temp ? String(temp) : '';
   state.fields.current_hp = String(cur);
   setFieldDom('temp_hp');
   setFieldDom('current_hp');
   updateHpState();
   logAction('Damage taken',
-    (absorbed ? `${absorbed} soaked by temp HP · ` : '') + `HP → ${hpFraction(cur)}`,
+    (absorbed ? `${absorbed} soaked by temp HP · ` : '') + `HP → ${hpFraction(cur)}`
+    + (dropped ? ' · down: mark a skull' : ''),
     '−' + n);
   saveNow();
-  showToast(absorbed ? `−${n} (${absorbed} soaked by temp HP)` : `−${n} HP`);
+  showToast((absorbed ? `−${n} (${absorbed} soaked by temp HP)` : `−${n} HP`)
+    + (dropped ? ' — you’re down: mark a skull' : ''));
 }
 
 function applyHeal() {
@@ -3568,20 +3695,54 @@ function rollDamage(field, title) {
   logRoll(title, exprDetail(expr, r), r.total);
 }
 
-// Spend the next unspent recovery, roll it, and apply the healing.
-function rollRecovery() {
-  collectState();
+// A recovery always heals at least 1, whatever a negative Con does to the roll.
+function recoveryHeal(r) { return Math.max(1, r.total); }
+
+// Spend the next unspent recovery, roll it, and apply the healing. Returns
+// what to log, or { error } having changed nothing.
+function spendRecovery() {
   const expr = (state.fields.recovery_dice || '').trim();
   const r = rollExpr(expr);
-  if (!r) { showToast('Set Recovery Dice (e.g. "3d8+2") first'); return; }
+  if (!r) return { error: 'Set Recovery Dice (e.g. "3d8+2") first' };
   const max = maxRecoveries();
   const slot = firstUnspent('rec_', max);
-  if (slot === -1) { showToast('No recoveries left!'); return; }
+  if (slot === -1) return { error: 'No recoveries left!' };
   state.checkboxes['rec_' + slot] = true;
-  const cur = healBy(r.total);
+  const healed = recoveryHeal(r);
+  const cur = healBy(healed);
   renderRecoveries();
-  logRoll(`Recovery (${max - slot - 1} left)`,
-          `${exprDetail(expr, r)} · HP → ${hpFraction(cur)}`, '+' + r.total);
+  return { healed, left: max - slot - 1,
+           detail: `${exprDetail(expr, r)} · HP → ${hpFraction(cur)}` };
+}
+
+function rollRecovery() {
+  collectState();
+  const rec = spendRecovery();
+  if (rec.error) { showToast(rec.error); return; }
+  logRoll(`Recovery (${rec.left} left)`, rec.detail, '+' + rec.healed);
+  saveNow();
+}
+
+// 15 or less is another skull; 16+ spends a recovery and gets you up, and a 20
+// leaves you your turn as well.
+function rollDeathSave() {
+  collectState();
+  const n = rollDie(20);
+  if (n < 16) {
+    const max = maxSkulls();
+    const slot = firstUnspent('skull_', max);
+    if (slot !== -1) state.checkboxes['skull_' + slot] = true;
+    const count = spentCount('skull_', max);
+    renderSkulls();
+    logRoll('Death save — ' + (count >= max ? 'your last skull' : 'failed'),
+            `d20: ${n} · skull ${count} of ${max}`, n, 'fumble');
+  } else {
+    const rec = spendRecovery();
+    logRoll('Death save — ' + (n === 20 ? 'up, and you can act this turn' : 'up, but your turn ends'),
+            `d20: ${n} · ` + (rec.error ? rec.error + ' Heal by hand.'
+              : `${rec.detail} · ${plural(rec.left, 'recovery', 'recoveries')} left`),
+            n, 'crit');
+  }
   saveNow();
 }
 
@@ -3603,7 +3764,7 @@ function drinkPotion(tier) {
   const recSlot = firstUnspent('rec_', maxRec);
   if (recSlot === -1) { showToast('No recoveries left — a potion spends one'); return; }
   const potion = rollExpr(t.bonus);
-  const rolled = rec.total + potion.total;
+  const rolled = recoveryHeal(rec) + potion.total;
   const healed = t.cap === null ? rolled : Math.min(rolled, t.cap);
   state.checkboxes[potionPrefix(tier) + slot] = true;
   state.checkboxes['rec_' + recSlot] = true;
@@ -3636,16 +3797,31 @@ function rollIconDice(i) {
           gained ? 'crit' : '');
 }
 
+function rollSave(label, target) {
+  const n = rollDie(20);
+  logRoll(`${label} (${target}+) — ` + (n >= target ? 'success' : 'failed'), `d20: ${n}`,
+          n, n >= target ? 'crit' : 'fumble');
+}
+
+// 11+, at −1 for each engaged enemy past the first. The sheet doesn't know how
+// many there are, so it says how many this roll gets you away from.
+function rollDisengage() {
+  const n = rollDie(20);
+  const foes = n - 10;
+  logRoll('Disengage — ' + (foes > 0 ? 'success' : 'failed'),
+          `d20: ${n}` + (foes > 0 ? ` · enough for up to ${plural(foes, 'enemy', 'enemies')}` : ''),
+          n, foes > 0 ? 'crit' : 'fumble');
+}
+
 const ROLL_HANDLERS = {
   d20:    () => rollD20('d20', 0),
   d20esc: () => rollD20('d20 + escalation', 0, { escalation: true }),
   d6:     () => logRoll('d6', '', rollDie(6)),
   '2d6':  () => { const a = rollDie(6), b = rollDie(6); logRoll('2d6', `${a} + ${b}`, a + b); },
-  save:   () => {
-    const n = rollDie(20);
-    logRoll('Save (11+) — ' + (n >= 11 ? 'success' : 'failed'), `d20: ${n}`,
-            n, n >= 11 ? 'crit' : 'fumble');
-  },
+  save6:     () => rollSave('Easy save', 6),
+  save11:    () => rollSave('Save', 11),
+  save16:    () => rollSave('Hard save', 16),
+  disengage: rollDisengage,
   init:            () => { collectState(); rollD20('Initiative', intOrZero(state.fields.initiative)); },
   melee_atk:       () => rollAttack('melee_weapon', 'Melee attack', 'melee_vs_ac'),
   ranged_atk_near: () => rollAttack('ranged_weapon', 'Ranged attack (near)', 'ranged_vs_ac_near'),
@@ -3668,19 +3844,21 @@ function bumpEscalation(delta) {
   saveNow();
 }
 
-// Standard 13A conditions as toggleable chips, tooltips carrying the rules
-// reminder. Active keys persist in state.activeConditions.
+// Standard 13A 2e conditions as toggleable chips, tooltips carrying the rules
+// reminder. How long one lasts is up to the attack that caused it. Active keys persist in state.activeConditions.
 const CONDITIONS = [
-  { key: 'confused',   label: 'Confused',   tip: 'Your attacks target a random nearby ally; you can\'t make opportunity attacks (save ends).' },
-  { key: 'dazed',      label: 'Dazed',      tip: '−4 to attacks (save ends).' },
-  { key: 'fear',       label: 'Fear',       tip: '−4 to attacks and you can\'t use the escalation die (save ends).' },
-  { key: 'grabbed',    label: 'Grabbed',    tip: 'Stuck; −5 to attack anyone other than the creature grabbing you.' },
-  { key: 'hampered',   label: 'Hampered',   tip: 'You can only make basic attacks (save ends).' },
-  { key: 'helpless',   label: 'Helpless',   tip: '−4 to defenses; attackers crit you on a natural 16+ (save ends).' },
-  { key: 'stuck',      label: 'Stuck',      tip: 'You can\'t move, pop free, or change position (save ends).' },
-  { key: 'stunned',    label: 'Stunned',    tip: '−4 to defenses and you can\'t take actions (save ends).' },
-  { key: 'vulnerable', label: 'Vulnerable', tip: 'Attacks against you crit on a natural 16+.' },
-  { key: 'weakened',   label: 'Weakened',   tip: '−4 to attacks AND defenses (save ends).' },
+  { key: 'charmed',    label: 'Charmed',    tip: 'You can\'t attack. Ends if an enemy attacks you.' },
+  { key: 'confused',   label: 'Confused',   tip: 'No actions when it isn\'t your turn. On your turn, make a half-damage no-trigger attack against a random nearby ally.' },
+  { key: 'dazed',      label: 'Dazed',      tip: '−4 to attacks.' },
+  { key: 'fear',       label: 'Fear',       tip: '−4 to attacks and you can\'t use the escalation die.' },
+  { key: 'grabbed',    label: 'Grabbed',    tip: 'Engaged with the grabber: no opportunity attacks, and you can\'t move away unless you teleport, pop free or disengage. Usually takes automatic damage each turn.' },
+  { key: 'helpless',   label: 'Helpless',   tip: '−4 to defenses, and you can be the target of a coup de grace.' },
+  { key: 'hindered',   label: 'Hindered',   tip: 'No spells, powers or limited-use abilities, and only no-trigger attacks. You can still move, rally and drink potions.' },
+  { key: 'shocked',    label: 'Shocked',    tip: 'Roll every d20 twice and use the lower. Abilities that let you roll extra d20s don\'t work.' },
+  { key: 'stuck',      label: 'Stuck',      tip: 'You can\'t move, disengage, pop free or be moved. You can teleport.' },
+  { key: 'stunned',    label: 'Stunned',    tip: '−4 to defenses and no actions. At the start of your turn, a hard save (16+) lets you take one action.' },
+  { key: 'vulnerable', label: 'Vulnerable', tip: 'Attacks against you deal extra damage, hit or miss: double the attacker\'s level, or triple on a crit (mooks: just their level). None on a natural 1.' },
+  { key: 'weakened',   label: 'Weakened',   tip: '−4 to attacks and defenses. Penalties from conditions don\'t stack.' },
 ];
 
 function renderConditions() {
@@ -3803,6 +3981,7 @@ function wireStaticHandlers() {
     'hp-damage':      applyDamage,
     'hp-heal':        applyHeal,
     'roll-recovery':  rollRecovery,
+    'death-save':     rollDeathSave,
   };
   // One drink action per tier, generated from POTION_TIERS.
   POTION_TIERS.forEach(t => { ACTIONS['drink-' + t.key] = () => drinkPotion(t.key); });

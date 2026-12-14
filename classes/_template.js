@@ -73,14 +73,31 @@
     },
     // max HP = (baseHp + Con mod) × level multiplier. Almost always 6 or 7.
     // Use null if you're unsure — max HP then stays blank and manual.
+    // `ignoreNegativeConHp: true` stops a negative Con mod lowering it.
     baseHp: 7,
     // Recovery dice = one die per level, + the Con mod scaled by tier (×2
     // from 5th, ×4 +5/+10/+15 over the epic levels) — the same scaling for
     // every class, and the same table basic attack damage uses. Omit if you're unsure
-    // and the Recovery Dice field stays blank and hand-typed. A class whose
-    // die isn't a constant leaves this out and derives `recovery_dice`
-    // itself with recoveryDiceFor() — see classes/bard.js.
+    // and the Recovery Dice field stays blank and hand-typed. May be a
+    // function of the fields (see the druid's); if it reads a field of your
+    // own, derive `recovery_dice` instead so that field is a source (see the
+    // cleric's).
     recoveryDie: 8,
+    // Recoveries per arc, 8 if omitted. May also be a function.
+    // recoveries: 9,
+
+    // ── Melee style ──
+    // For a class that picks Strength or Dexterity for melee. Puts one
+    // dropdown beside the recovery dice; read it with meleeStyle(f), which
+    // returns 'str' or 'dex'. The basic melee attack follows it. `tip` is the
+    // tooltip explaining the choice, `note` (optional) a short live reminder.
+    // Needs `slots: { recovery: buildMeleeStyle }`.
+    // meleeStyle: { tip: 'Strength: …\nDexterity: …', note: f => '' },
+
+    // ── Defense abilities ──
+    // Which three mods a defense takes the middle of, when it isn't the usual
+    // three. List any extra source in `derived` too — see classes/paladin.js.
+    // defenseMods: { ac: f => ['con_mod', 'cha_mod', 'wis_mod'] },
 
     // ── Basic attacks ──
     // Only what this class does *differently*. Every basic attack in 13A 2e
@@ -94,8 +111,6 @@
     //                             attack (the monk punches with Dex, hurts
     //                             with Str). Omit and damage follows the
     //                             attack dropdown.
-    //   choice:  ['str','dex']  — the player picks; shown beside the
-    //                             dropdown, which starts on the first
     //   note:    'Thrown …'     — a line under the card. For a rule the
     //                             player applies by changing the dropdown,
     //                             not something the sheet should do for them

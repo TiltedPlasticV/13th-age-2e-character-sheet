@@ -140,6 +140,7 @@
         </div>
         <span class="sep-v" aria-hidden="true"></span>
         <button class="action-btn" data-action="roll-recovery" title="Spend the next recovery: rolls your recovery dice and adds the result to current HP">🎲 Recovery</button>
+        <button class="action-btn" id="death-save-btn" data-action="death-save" hidden title="Start of your turn at 0 HP or below. 15 or less: gain a skull. 16–19: spend a recovery and get up, but your turn ends. 20: get up and act normally.">💀 Death Save</button>
         <button class="action-btn" data-action="quick-rest">⚔ Quick Rest</button>
         <button class="action-btn" data-action="full-heal">↺ Full Heal-Up</button>
       </div>
@@ -167,7 +168,6 @@
               <span class="attack-label">Dmg</span>
               <select class="field-inline field-ability" data-field="melee_dmg_ability" aria-label="Melee damage ability"></select>
               <input class="field-inline field-xs" data-field="melee_dmg_misc" placeholder="±" aria-label="Melee damage misc bonus" title="Anything else on damage — a magic weapon, a talent">
-              <span class="note attack-choice" data-attack-choice="melee"></span>
             </div>
             <div class="attack-stats">
               <span class="attack-label">Hit Dmg</span>
@@ -206,7 +206,6 @@
               <span class="attack-label">Dmg</span>
               <select class="field-inline field-ability" data-field="ranged_dmg_ability" aria-label="Ranged damage ability"></select>
               <input class="field-inline field-xs" data-field="ranged_dmg_misc" placeholder="±" aria-label="Ranged damage misc bonus" title="Anything else on damage — a magic weapon, a talent">
-              <span class="note attack-choice" data-attack-choice="ranged"></span>
             </div>
             <div class="attack-stats">
               <span class="attack-label">Hit Dmg</span>
@@ -510,9 +509,14 @@
     <div class="dice-quick">
       <button data-roll="d20">d20</button>
       <button data-roll="d20esc" title="d20 + escalation die">d20+esc</button>
-      <button data-roll="save" title="Normal save: succeeds on 11+">Save 11+</button>
       <button data-roll="d6">d6</button>
       <button data-roll="2d6">2d6</button>
+    </div>
+    <div class="dice-quick">
+      <button data-roll="save6" title="Easy save: succeeds on 6+">Save 6+</button>
+      <button data-roll="save11" title="Normal save: succeeds on 11+">11+</button>
+      <button data-roll="save16" title="Hard save: succeeds on 16+">16+</button>
+      <button data-roll="disengage" title="11+, at −1 for each engaged enemy past the first">Disengage</button>
     </div>
     <div class="roll-log" id="roll-log"></div>
   </div>

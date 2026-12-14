@@ -14,9 +14,13 @@ registerClass('druid', {
     default: 'light',
   },
 
-  baseHp: 7,
-  recoveryDie: 6,
+  baseHp: 6,
+  recoveryDie: f => (meleeStyle(f) === 'str' ? 10 : 6),
 
-  attacks: { melee: { choice: ['str', 'dex'] } },
+  meleeStyle: {
+    tip: 'Strength: d10 recovery dice.\nDexterity: d6 recovery dice.\n'
+       + 'Also sets your basic melee attack.',
+  },
+  slots: { recovery: buildMeleeStyle },
 
 });

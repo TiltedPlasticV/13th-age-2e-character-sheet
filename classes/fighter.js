@@ -11,8 +11,9 @@ registerClass('fighter', {
     default: 'heavy',
   },
 
-  baseHp: 7,
+  baseHp: 8,
   recoveryDie: 10,
+  recoveries: 9,
 
   attacks: { ranged: { note: 'Thrown weapons add Strength damage instead of Dexterity.' } },
 

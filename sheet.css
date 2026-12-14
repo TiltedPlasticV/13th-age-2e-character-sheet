@@ -798,6 +798,12 @@ textarea.field-block {
   font-family: var(--heading-font); font-weight: 700; font-size: var(--fs-3xl);
 }
 
+/* As the attack card's ability dropdowns. */
+select.field-inline.melee-style-select {
+  width: auto; padding-right: 16px;
+  font-size: var(--fs-sm);
+}
+
 /* Thresholds | current & temp HP | initiative. Each group grows to share out
    the row and centres its content, so the dividers on their left edges sit
    midway between. A group that wraps starts its line at the row's edge, where
@@ -1174,9 +1180,9 @@ textarea.field-block {
   font-size: var(--fs-sm);
 }
 .attack-formula .field-inline.field-xs { font-size: var(--fs-sm); }
-/* Neither line exists for most classes — an empty one would still collect
-   the card's spacing. */
-.attack-choice:empty, .attack-note:empty { display: none; }
+/* Most classes have no note, and an empty one would still collect the
+   card's spacing. */
+.attack-note:empty { display: none; }
 
 .attack-stats {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
@@ -1305,6 +1311,7 @@ textarea.field-block {
   outline: 2px solid var(--highlight);
   outline-offset: 2px;
 }
+.action-btn[hidden] { display: none; }
 
 .remove-btn {
   width: 20px; height: 20px; border: none; background: none;
