@@ -31,6 +31,8 @@ function blankState() { return {
   activeConditions: {},
   // Per defense key, the bonuses the formula can't know: { type, value, source }.
   defenseBonuses: {},
+  // Same rows, per ability key. The score field already includes them.
+  abilityBonuses: {},
   escalation: 0,
   // Class-module state that isn't a `data-field` input (toggles, counters).
   // Keyed by class and never deleted on a class switch.
@@ -216,26 +218,50 @@ function defenseCalc(f, defenseKey) {
        + bonusTotal(defenseKey);
 }
 
-// ── DEFENSE BONUSES ──
+// ── BONUSES ──
 // What the formula can't know — a magic item, a level-up's +1, a boon from
-// the GM — listed per defense and added on top, so the rest of the sum stays
-// automatic instead of being locked away.
+// the GM — listed per defense or ability score and added on top, so the rest
+// of the sum stays automatic instead of being locked away.
 const BONUS_TYPES = {
   magic: { label: 'Magic item',  hint: 'Which item?' },
   level: { label: 'Level bonus', hint: 'e.g. 4th-level increase' },
   temp:  { label: 'Temporary',   hint: 'e.g. GM boon' },
   other: { label: 'Other',       hint: 'Source' },
 };
-const DEFENSE_NAMES = { ac: 'AC', pd: 'PD', md: 'MD' };
+const BONUS_TARGETS = {
+  ac:  { name: 'AC', store: 'defenseBonuses' },
+  pd:  { name: 'PD', store: 'defenseBonuses' },
+  md:  { name: 'MD', store: 'defenseBonuses' },
+  str: { name: 'Strength',     store: 'abilityBonuses' },
+  dex: { name: 'Dexterity',    store: 'abilityBonuses' },
+  con: { name: 'Constitution', store: 'abilityBonuses' },
+  wis: { name: 'Wisdom',       store: 'abilityBonuses' },
+  int: { name: 'Intelligence', store: 'abilityBonuses' },
+  cha: { name: 'Charisma',     store: 'abilityBonuses' },
+};
 
 function bonusesOf(key) {
-  return (state.defenseBonuses && state.defenseBonuses[key]) || [];
+  return state[BONUS_TARGETS[key].store][key] || [];
 }
 function bonusTotal(key) {
   return bonusesOf(key).reduce((n, b) => n + intOrZero(b.value), 0);
 }
 function bonusType(b) { return BONUS_TYPES[b.type] || BONUS_TYPES.other; }
 function bonusLabel(b) { return String(b.source || '').trim() || bonusType(b).label; }
+
+// An ability's score field holds the total, bonuses included, so a change to
+// the bonuses has to move it. Defenses recalculate from their bonuses instead.
+function changeBonuses(key, change) {
+  const before = bonusTotal(key);
+  change();
+  const { store } = BONUS_TARGETS[key];
+  const field = key + '_score';
+  const score = intOrNull(state.fields[field]);
+  if (store !== 'abilityBonuses' || score === null) return;
+  state.fields[field] = String(score + bonusTotal(key) - before);
+  const box = document.querySelector(`[data-field="${field}"]`);
+  if (box) box.value = state.fields[field];
+}
 
 // ── HEALING POTIONS ─────────────────────────────────────
 // 13A 2e allocates potions per arc off level, and they are *replaced* rather
@@ -516,6 +542,19 @@ function attackWorking(f, kind, half) {
   return parts.join(' + ');
 }
 
+function bonusTerms(key) {
+  return bonusesOf(key).filter(b => intOrZero(b.value))
+    .map(b => calcTerm(bonusLabel(b), signed(intOrZero(b.value))));
+}
+
+function abilityWorking(f, key) {
+  const modField = ability(key).mod;
+  const score = intOrNull(f[key + '_score']);
+  if (score === null) return 'Auto-calculated once the score is known';
+  return [calcTerm('Base', score - bonusTotal(key)), ...bonusTerms(key)].join(' + ')
+       + '\nModifier ' + f[modField] + (state.locks[modField] ? ' (set by hand)' : '');
+}
+
 // Naming which of the three mods came out in the middle is the point of this
 // one: it is the part of 13A's defense rule people misremember.
 function defenseWorking(f, key) {
@@ -550,10 +589,7 @@ function defenseWorking(f, key) {
     if (shield) parts.push(calcTerm('Shield', signed(shield)));
     if (misc) parts.push(calcTerm('Misc', signed(misc)));
   }
-  bonusesOf(key).forEach(b => {
-    const v = intOrZero(b.value);
-    if (v) parts.push(calcTerm(bonusLabel(b), signed(v)));
-  });
+  parts.push(...bonusTerms(key));
   // On its own line: it is the one part of the tooltip that isn't a term in
   // the sum, and in brackets it would read as part of the arithmetic.
   return parts.join(' + ') + '\n'
@@ -612,20 +648,35 @@ function updateDefenseHints() {
     const box = document.querySelector(`[data-field="${key}"]`);
     if (box) box.title = defenseWorking(state.fields, key);
   });
+}
+
+function updateAbilityHints() {
+  ABILITIES.forEach(({ key, mod }) => {
+    const title = abilityWorking(state.fields, key);
+    [mod, key + '_score'].forEach(field => {
+      const box = document.querySelector(`[data-field="${field}"]`);
+      if (box) box.title = title;
+    });
+  });
+}
+
+function updateBonusHints() {
+  updateDefenseHints();
+  updateAbilityHints();
   document.querySelectorAll('[data-bonus]').forEach(btn => {
     btn.classList.toggle('has-bonus', bonusesOf(btn.dataset.bonus).length > 0);
   });
   updateBonusDialogWorking();
 }
 
-// ── DEFENSE BONUS POPUP ──
+// ── BONUS POPUP ──
 let _bonusKey = null;
 
 function openBonusDialog(key) {
   const dlg = document.getElementById('bonus-dialog');
   if (!dlg) return;
   _bonusKey = key;
-  document.getElementById('bonus-dialog-title').textContent = DEFENSE_NAMES[key] + ' Bonuses';
+  document.getElementById('bonus-dialog-title').textContent = BONUS_TARGETS[key].name + ' Bonuses';
   renderBonusDialog();
   if (!dlg.open) dlg.showModal();
 }
@@ -647,14 +698,14 @@ function buildBonusRow(key, b) {
   const source = el('input', {
     class: 'field-inline bonus-source', value: b.source || '',
     placeholder: bonusType(b).hint, 'aria-label': 'Source',
-    oninput: e => { b.source = e.target.value; updateDefenseHints(); },
+    oninput: e => { b.source = e.target.value; updateBonusHints(); },
   });
   const type = el('select', {
     class: 'field-inline', 'aria-label': 'Bonus type',
     onchange: e => {
       b.type = e.target.value;
       source.placeholder = bonusType(b).hint;
-      updateDefenseHints();
+      updateBonusHints();
       saveNow();
     },
   }, Object.entries(BONUS_TYPES).map(([k, t]) => el('option', { value: k }, t.label)));
@@ -662,7 +713,7 @@ function buildBonusRow(key, b) {
   const value = el('input', {
     class: 'field-inline field-sm bonus-value', value: b.value || '', placeholder: '+1',
     'aria-label': 'Bonus',
-    oninput: e => { b.value = e.target.value; recomputeDerived(); },
+    oninput: e => { changeBonuses(key, () => { b.value = e.target.value; }); recomputeDerived(); },
   });
   return el('div', { class: 'bonus-row' },
     type, value, source,
@@ -674,9 +725,10 @@ function buildBonusRow(key, b) {
 }
 
 function addBonus(key) {
-  if (!state.defenseBonuses[key]) state.defenseBonuses[key] = [];
-  state.defenseBonuses[key].push({ type: 'magic', value: '', source: '' });
-  logAction(DEFENSE_NAMES[key] + ' bonus', 'added');
+  const { name, store } = BONUS_TARGETS[key];
+  if (!state[store][key]) state[store][key] = [];
+  state[store][key].push({ type: 'magic', value: '', source: '' });
+  logAction(name + ' bonus', 'added');
   renderBonusDialog();
   recomputeDerived();
   saveNow();
@@ -688,9 +740,9 @@ function removeBonus(key, b) {
   const list = bonusesOf(key);
   const i = list.indexOf(b);
   if (i < 0) return;
-  list.splice(i, 1);
+  changeBonuses(key, () => list.splice(i, 1));
   const v = intOrZero(b.value);
-  logAction(DEFENSE_NAMES[key] + ' bonus', 'removed ' + bonusLabel(b) + (v ? ' ' + signed(v) : ''));
+  logAction(BONUS_TARGETS[key].name + ' bonus', 'removed ' + bonusLabel(b) + (v ? ' ' + signed(v) : ''));
   renderBonusDialog();
   recomputeDerived();
   saveNow();
@@ -702,11 +754,15 @@ function updateBonusDialogWorking() {
   const box = document.getElementById('bonus-working');
   const key = _bonusKey;
   if (!box || !key) return;
-  const name = DEFENSE_NAMES[key];
-  const val = String(state.fields[key] || '');
-  box.textContent = state.locks[key]
-    ? name + ' is set by hand — unlock it to add these bonuses.'
-    : (val ? name + ' ' + val + ' = ' : '') + defenseWorking(state.fields, key);
+  const { name, store } = BONUS_TARGETS[key];
+  const isAbility = store === 'abilityBonuses';
+  if (!isAbility && state.locks[key]) {
+    box.textContent = name + ' is set by hand — unlock it to add these bonuses.';
+    return;
+  }
+  const val = state.fields[isAbility ? key + '_score' : key];
+  const working = (isAbility ? abilityWorking : defenseWorking)(state.fields, key);
+  box.textContent = (val ? name + ' ' + val + ' = ' : '') + working;
 }
 
 function closeBonusDialog() {
@@ -908,7 +964,7 @@ function recomputeDerived() {
   updateHpState();
   renderPotions();
   updateAttackHints();
-  updateDefenseHints();
+  updateBonusHints();
   updateHpHints();
   updateArmorUi();
 }

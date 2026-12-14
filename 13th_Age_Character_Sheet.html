@@ -54,12 +54,12 @@
       <div class="section-head"><span class="icon">⬡</span> Ability Scores</div>
       <div class="section-body">
         <div class="stat-grid">
-          <div class="stat-card"><div class="stat-label">Strength</div><div class="stat-mod"><input class="field-inline" data-field="str_mod" placeholder="±0" aria-label="Strength modifier"></div><div class="stat-score"><input class="field-inline" data-field="str_score" placeholder="—" aria-label="Strength score"></div></div>
-          <div class="stat-card"><div class="stat-label">Dexterity</div><div class="stat-mod"><input class="field-inline" data-field="dex_mod" placeholder="±0" aria-label="Dexterity modifier"></div><div class="stat-score"><input class="field-inline" data-field="dex_score" placeholder="—" aria-label="Dexterity score"></div></div>
-          <div class="stat-card"><div class="stat-label">Constitution</div><div class="stat-mod"><input class="field-inline" data-field="con_mod" placeholder="±0" aria-label="Constitution modifier"></div><div class="stat-score"><input class="field-inline" data-field="con_score" placeholder="—" aria-label="Constitution score"></div></div>
-          <div class="stat-card"><div class="stat-label">Wisdom</div><div class="stat-mod"><input class="field-inline" data-field="wis_mod" placeholder="±0" aria-label="Wisdom modifier"></div><div class="stat-score"><input class="field-inline" data-field="wis_score" placeholder="—" aria-label="Wisdom score"></div></div>
-          <div class="stat-card"><div class="stat-label">Intelligence</div><div class="stat-mod"><input class="field-inline" data-field="int_mod" placeholder="±0" aria-label="Intelligence modifier"></div><div class="stat-score"><input class="field-inline" data-field="int_score" placeholder="—" aria-label="Intelligence score"></div></div>
-          <div class="stat-card"><div class="stat-label">Charisma</div><div class="stat-mod"><input class="field-inline" data-field="cha_mod" placeholder="±0" aria-label="Charisma modifier"></div><div class="stat-score"><input class="field-inline" data-field="cha_score" placeholder="—" aria-label="Charisma score"></div></div>
+          <div class="stat-card"><div class="stat-label">Strength</div><div class="stat-mod"><input class="field-inline" data-field="str_mod" placeholder="±0" aria-label="Strength modifier"></div><div class="stat-score"><input class="field-inline" data-field="str_score" placeholder="—" aria-label="Strength score"></div><button class="bonus-btn" data-bonus="str" title="Strength bonuses — magic items, level-ups, temporary boosts" aria-label="Strength bonuses">+</button></div>
+          <div class="stat-card"><div class="stat-label">Dexterity</div><div class="stat-mod"><input class="field-inline" data-field="dex_mod" placeholder="±0" aria-label="Dexterity modifier"></div><div class="stat-score"><input class="field-inline" data-field="dex_score" placeholder="—" aria-label="Dexterity score"></div><button class="bonus-btn" data-bonus="dex" title="Dexterity bonuses — magic items, level-ups, temporary boosts" aria-label="Dexterity bonuses">+</button></div>
+          <div class="stat-card"><div class="stat-label">Constitution</div><div class="stat-mod"><input class="field-inline" data-field="con_mod" placeholder="±0" aria-label="Constitution modifier"></div><div class="stat-score"><input class="field-inline" data-field="con_score" placeholder="—" aria-label="Constitution score"></div><button class="bonus-btn" data-bonus="con" title="Constitution bonuses — magic items, level-ups, temporary boosts" aria-label="Constitution bonuses">+</button></div>
+          <div class="stat-card"><div class="stat-label">Wisdom</div><div class="stat-mod"><input class="field-inline" data-field="wis_mod" placeholder="±0" aria-label="Wisdom modifier"></div><div class="stat-score"><input class="field-inline" data-field="wis_score" placeholder="—" aria-label="Wisdom score"></div><button class="bonus-btn" data-bonus="wis" title="Wisdom bonuses — magic items, level-ups, temporary boosts" aria-label="Wisdom bonuses">+</button></div>
+          <div class="stat-card"><div class="stat-label">Intelligence</div><div class="stat-mod"><input class="field-inline" data-field="int_mod" placeholder="±0" aria-label="Intelligence modifier"></div><div class="stat-score"><input class="field-inline" data-field="int_score" placeholder="—" aria-label="Intelligence score"></div><button class="bonus-btn" data-bonus="int" title="Intelligence bonuses — magic items, level-ups, temporary boosts" aria-label="Intelligence bonuses">+</button></div>
+          <div class="stat-card"><div class="stat-label">Charisma</div><div class="stat-mod"><input class="field-inline" data-field="cha_mod" placeholder="±0" aria-label="Charisma modifier"></div><div class="stat-score"><input class="field-inline" data-field="cha_score" placeholder="—" aria-label="Charisma score"></div><button class="bonus-btn" data-bonus="cha" title="Charisma bonuses — magic items, level-ups, temporary boosts" aria-label="Charisma bonuses">+</button></div>
         </div>
       </div>
     </div>
@@ -68,9 +68,9 @@
       <div class="section-head"><span class="icon">⛊</span> Defenses</div>
       <div class="section-body">
         <div class="defense-row">
-          <div class="defense-card"><div class="stat-label">AC</div><input class="field-inline" data-field="ac" placeholder="—" aria-label="Armor Class"><button class="def-bonus-btn" data-bonus="ac" title="AC bonuses — magic items, level-ups, temporary boosts" aria-label="AC bonuses">+</button></div>
-          <div class="defense-card"><div class="stat-label">PD</div><input class="field-inline" data-field="pd" placeholder="—" aria-label="Physical Defense"><button class="def-bonus-btn" data-bonus="pd" title="PD bonuses — magic items, level-ups, temporary boosts" aria-label="PD bonuses">+</button></div>
-          <div class="defense-card"><div class="stat-label">MD</div><input class="field-inline" data-field="md" placeholder="—" aria-label="Mental Defense"><button class="def-bonus-btn" data-bonus="md" title="MD bonuses — magic items, level-ups, temporary boosts" aria-label="MD bonuses">+</button></div>
+          <div class="defense-card"><div class="stat-label">AC</div><input class="field-inline" data-field="ac" placeholder="—" aria-label="Armor Class"><button class="bonus-btn" data-bonus="ac" title="AC bonuses — magic items, level-ups, temporary boosts" aria-label="AC bonuses">+</button></div>
+          <div class="defense-card"><div class="stat-label">PD</div><input class="field-inline" data-field="pd" placeholder="—" aria-label="Physical Defense"><button class="bonus-btn" data-bonus="pd" title="PD bonuses — magic items, level-ups, temporary boosts" aria-label="PD bonuses">+</button></div>
+          <div class="defense-card"><div class="stat-label">MD</div><input class="field-inline" data-field="md" placeholder="—" aria-label="Mental Defense"><button class="bonus-btn" data-bonus="md" title="MD bonuses — magic items, level-ups, temporary boosts" aria-label="MD bonuses">+</button></div>
         </div>
       </div>
     </div>
@@ -544,7 +544,7 @@
   </div>
 </dialog>
 
-<dialog class="power-dialog bonus-dialog" id="bonus-dialog" aria-label="Defense bonuses">
+<dialog class="power-dialog bonus-dialog" id="bonus-dialog" aria-label="Bonuses">
   <div class="power-dialog-head">
     <span class="power-dialog-title" id="bonus-dialog-title"></span>
     <button class="remove-btn" id="bonus-dialog-close" title="Close" aria-label="Close">×</button>

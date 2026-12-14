@@ -688,6 +688,9 @@ textarea.field-block {
   text-align: center; font-family: var(--heading-font);
 }
 
+.stat-card { position: relative; }
+.stat-card .bonus-btn { position: absolute; right: 4px; top: calc(50% - 8px); }
+
 /* ── DEFENSE ROW ── */
 .defense-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 
@@ -700,7 +703,7 @@ textarea.field-block {
 
 .defense-card .stat-label { margin: 0; }
 
-.def-bonus-btn {
+.bonus-btn {
   flex-shrink: 0; width: 16px; height: 16px; padding: 0;
   display: flex; align-items: center; justify-content: center;
   font-size: 12px; line-height: 1; cursor: pointer;
@@ -708,9 +711,9 @@ textarea.field-block {
   border: 1px solid var(--field-border); border-radius: 50%;
   opacity: 0.6; transition: opacity 0.15s, color 0.15s, border-color 0.15s;
 }
-.def-bonus-btn:hover,
-.def-bonus-btn:focus-visible,
-.def-bonus-btn.has-bonus { opacity: 1; color: var(--highlight); border-color: var(--highlight-dim); }
+.bonus-btn:hover,
+.bonus-btn:focus-visible,
+.bonus-btn.has-bonus { opacity: 1; color: var(--highlight); border-color: var(--highlight-dim); }
 
 .defense-card .field-inline {
   font-family: var(--heading-font); font-size: var(--fs-3xl);
@@ -2420,7 +2423,8 @@ body:not(.no-battle-helper) { padding-right: var(--bh-rail); }
     display: grid; grid-template-columns: 1fr 1fr; align-items: center;
     padding: 2px 4px;
   }
-  body.layout-fixed .zone .stat-card .stat-label { grid-column: 1 / -1; letter-spacing: 0.5px; margin: 0; }
+  body.layout-fixed .zone .stat-card .bonus-btn { top: 2px; right: 2px; }
+  body.layout-fixed .zone .stat-card .stat-label { grid-column: 1 / -1; letter-spacing: 0.5px; margin: 0; padding-right: 16px; }
 
   /* The bonus badges share the top two rows with the title and the weapon,
      so the formula and damage lines get the card's full width. */
@@ -2514,7 +2518,7 @@ body.no-anim, body.no-anim *, body.no-anim *::before, body.no-anim *::after {
      *records* a value stays. So the padlock goes, but the ✦ prepared mark, the
      class switches and every check-box remain — those are the character. */
   .roll-btn, .hp-adjust, .action-row { display: none; }
-  .add-row-btn, .remove-btn, .drag-handle, .lock-toggle, .def-bonus-btn { display: none; }
+  .add-row-btn, .remove-btn, .drag-handle, .lock-toggle, .bonus-btn { display: none; }
   /* The number of skulls is already on the page as the number of skulls. */
   .skulls-config { display: none; }
   body::before { display: none; }
